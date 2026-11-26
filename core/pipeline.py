@@ -244,7 +244,15 @@ def _receipt_warnings(ex: dict, title_series: set[str],
     n_nobug = sum(1 for r in recs if not extract_mod._bug_norm(r) and not r.get("batch_slot"))
     if n_nobug:
         out.append(f"缺 bug 编号 {n_nobug} 条")
-    known_recs = [r for r in recs if r.get("model_canonical") != "UNKNOWN"]
+    tv = extract_mod._title_versions(ex.get("title") or "")
+    suspects = [r for r in recs if extract_mod.is_historical_suspect(r, tv)]
+    if suspects:
+        idents = "；".join(_record_ident(r) for r in suspects[:_MISSING_CELLS_SHOWN])
+        out.append(f"疑似历史回顾 {len(suspects)} 条：{idents}（标题只列了该系列的其他版本；"
+                   f"不进批量确认，属实请在 vr明细 里逐条确认）")
+    # 名单推断排除疑似历史回顾（否则往期版本会被当成本场选手、报出一串假漏提）
+    known_recs = [r for r in recs if r.get("model_canonical") != "UNKNOWN"
+                  and not extract_mod.is_historical_suspect(r, tv)]
     roster = {r["model_canonical"] for r in known_recs}
     bugs = {(r["bug_level"], extract_mod._bug_norm(r)) for r in known_recs if extract_mod._bug_norm(r)}
     have = {(r["model_canonical"], r["bug_level"], extract_mod._bug_norm(r)) for r in known_recs}

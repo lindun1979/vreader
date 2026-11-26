@@ -30,6 +30,7 @@ PENDING = "pending"                 # 普通低置信：批量确认可批
 PENDING_UNKNOWN = "pending_unknown"  # 模型名未知：批量排除，补别名表后 reprocess
 PENDING_CONFLICT = "pending_conflict"  # 同一 attempt 矛盾得分：逐条确认（组内无裁决时）
 PENDING_NEW_VERSION = "pending_new_version"  # 三元组合法但版本未登记：vr确认 一次入库
+PENDING_SUSPECT = "pending_suspect"  # 疑似历史回顾（标题同系列只列别的版本）：批量排除，逐条确认
 APPROVED = "approved"
 REJECTED_CONFLICT = "rejected_conflict"  # 冲突组落败方：裁决恒存
 EXPIRED = "expired"
@@ -40,9 +41,9 @@ PERSISTENT_DECISIONS = (APPROVED, REJECTED_CONFLICT)
 # mark_stale 豁免（缺失也不置 stale）：仅 rejected_conflict（裁决恒存，消除"stale 抹拒绝
 # 再现重开"反例）。APPROVED 缺失仍照常 stale（规则5，带 ⚠️ 单独计数提示）。
 STALE_EXEMPT = (REJECTED_CONFLICT,)
-PENDING_KINDS = (PENDING, PENDING_UNKNOWN, PENDING_CONFLICT, PENDING_NEW_VERSION)
+PENDING_KINDS = (PENDING, PENDING_UNKNOWN, PENDING_CONFLICT, PENDING_NEW_VERSION, PENDING_SUSPECT)
 # 会过期的待确认态（pending_conflict 不过期——冲突需人工裁决，不该静默 expire）
-EXPIRABLE_PENDING = (PENDING, PENDING_UNKNOWN, PENDING_NEW_VERSION)
+EXPIRABLE_PENDING = (PENDING, PENDING_UNKNOWN, PENDING_NEW_VERSION, PENDING_SUSPECT)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
@@ -384,7 +385,7 @@ def approve_pending_for_video(conn: sqlite3.Connection, aweme_id: str, approver:
 
 
 def expire_old_pending(conn: sqlite3.Connection, older_than_s: float) -> int:
-    """过期 pending / pending_unknown / pending_new_version（pending_conflict 不过期）。"""
+    """过期 pending / pending_unknown / pending_new_version / pending_suspect（pending_conflict 不过期）。"""
     cutoff = time.time() - older_than_s
     q = ",".join("?" * len(EXPIRABLE_PENDING))
     cur = conn.execute(
@@ -517,7 +518,7 @@ def list_all_corrections(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 
 _MIGRATE_PRIORITY = {
     APPROVED: 5, REJECTED_CONFLICT: 4,
-    PENDING_CONFLICT: 3, PENDING_UNKNOWN: 3, PENDING: 3,
+    PENDING_CONFLICT: 3, PENDING_UNKNOWN: 3, PENDING: 3, PENDING_SUSPECT: 3,
     AUTO_OK: 2, STALE: 1, EXPIRED: 1,
 }
 

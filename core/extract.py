@@ -958,14 +958,39 @@ def _record_triple(r: dict) -> tuple[str, str, str] | None:
     return (r.get("model_series", ""), r.get("model_version", ""), r.get("model_variant", ""))
 
 
+def _title_versions(title: str) -> dict[str, set[str]]:
+    """标题里的 (系列→版本) 提及，版本已过 norm_version + version_map 并补 .0 孪生。"""
+    if not title:
+        return {}
+    data = models_mod.load_series()
+    out: dict[str, set[str]] = {}
+    for s, vs in models_mod.build_anchors("", title, data=data)["title_versions"].items():
+        for v in vs:
+            mv = models_mod._apply_version_map(s, models_mod.norm_version(v), data)
+            out.setdefault(s, set()).update(x for x in (mv, models_mod._dot0_twin(mv)) if x)
+    return out
+
+
+def is_historical_suspect(r: dict, title_versions: dict[str, set[str]]) -> bool:
+    """疑似历史回顾：标题点了本系列的版本，但本条版本不在其中（如标题 GLM5.4、记录 GLM 5.3，
+    多为博主拿往期成绩对比）。标题没提本系列、或没给版本 → 不判（标题常只列部分选手）。"""
+    tri = _record_triple(r)
+    if tri is None or r.get("model_canonical") == "UNKNOWN" or not tri[1]:
+        return False
+    tv = title_versions.get(tri[0])
+    return bool(tv) and tri[1] not in tv
+
+
 def _classify(r: dict, is_conflict: bool,
-              known: set[tuple[str, str, str]] | None) -> str:
+              known: set[tuple[str, str, str]] | None, suspect: bool = False) -> str:
     """新记录的初始决策（裁决恒存的不走此处）。known=None 时不做新版本判定
     （旧记录/未传集合场景）。已知版本只免除「新版本」这一项，低置信/空bug_id/冲突照旧。"""
     if is_conflict:
         return db.PENDING_CONFLICT
     if r.get("model_canonical") == "UNKNOWN":
         return db.PENDING_UNKNOWN                 # 2c' 模型未知 → 待补别名表
+    if suspect:
+        return db.PENDING_SUSPECT                 # 疑似历史回顾 → 批量排除，逐条确认
     tri = _record_triple(r)
     if known is not None and tri is not None and tri not in known:
         return db.PENDING_NEW_VERSION              # M04 合法三元组但版本未登记 → 首次确认
@@ -987,6 +1012,7 @@ def apply_decisions(conn, aweme_id: str, extract: dict,
     ev, ph = extract["extractor_version"], extract["prompt_hash"]
     by_rid, dup = _dedup_records(aweme_id, extract["records"])
     conflict = _conflict_rids(aweme_id, by_rid)
+    tv = _title_versions(extract.get("title") or "")
     counts: dict[str, int] = {}
     keep_ids = set(by_rid)
     # 规则5：曾 approved 但本次缺失的记录会被 stale，单独计数用于 ⚠️ 提示
@@ -996,7 +1022,7 @@ def apply_decisions(conn, aweme_id: str, extract: dict,
         if prev and prev["decision"] in db.PERSISTENT_DECISIONS:
             counts[prev["decision"]] = counts.get(prev["decision"], 0) + 1  # 恒存继承
             continue
-        decision = _classify(r, rid in conflict, known)
+        decision = _classify(r, rid in conflict, known, is_historical_suspect(r, tv))
         db.upsert_decision(conn, record_id=rid, aweme_id=aweme_id, decision=decision,
                            extractor_version=ev, prompt_hash=ph, commit=False)
         counts[decision] = counts.get(decision, 0) + 1
@@ -1009,7 +1035,8 @@ def apply_decisions(conn, aweme_id: str, extract: dict,
     counts.setdefault("auto_ok", 0)
     counts["pending"] = (counts.get(db.PENDING, 0) + counts.get(db.PENDING_UNKNOWN, 0)
                          + counts.get(db.PENDING_CONFLICT, 0)
-                         + counts.get(db.PENDING_NEW_VERSION, 0))
+                         + counts.get(db.PENDING_NEW_VERSION, 0)
+                         + counts.get(db.PENDING_SUSPECT, 0))
     return counts
 
 
@@ -1148,7 +1175,8 @@ def confirm_conflict_member(conn, aweme_id: str, rid: str, approver: str) -> tup
                                extractor_version=ex.get("extractor_version", ""),
                                prompt_hash=ex.get("prompt_hash", ""), commit=False)
     conn.commit()
-    msg = f"已确认该冲突成员入榜，同组其余 {len(group) - 1} 条标记为落败。"
+    msg = (f"已确认该冲突成员入榜，同组其余 {len(group) - 1} 条标记为落败。" if len(group) > 1
+           else "已确认该记录入榜。")
     if registered:
         msg += f"\n已登记新版本：{registered}（此后该版本不再因新版本待确认）"
     return True, msg
@@ -1162,7 +1190,7 @@ def _paths_extract(aweme_id: str) -> str | None:
 _DECISION_LABEL = {
     db.AUTO_OK: "已上榜", db.APPROVED: "已确认上榜", db.PENDING: "待确认",
     db.PENDING_UNKNOWN: "待确认(模型未知)", db.PENDING_CONFLICT: "待确认(矛盾)",
-    db.PENDING_NEW_VERSION: "待确认(新版本)",
+    db.PENDING_NEW_VERSION: "待确认(新版本)", db.PENDING_SUSPECT: "待确认(疑似历史回顾)",
     db.REJECTED_CONFLICT: "冲突落败", db.STALE: "已过期", db.EXPIRED: "已过期",
 }
 
@@ -1207,6 +1235,9 @@ def detail_view(conn, aweme_id: str) -> str:
                                        r.get("model_variant", "")) if x)
             lines.append(f"    raw原文：{r.get('model_raw', '')}"
                          + (f" · 归一：{tri}" if tri else " · 归一：未能锚定"))
+        if d and d["decision"] == db.PENDING_SUSPECT:
+            lines.append(f"    ⚠️ 标题只列了本系列的其他版本，疑似博主回顾往期成绩；属实发 "
+                         f"vr确认 {aweme_id} {rid[:8]} 入榜，否则不用管（批量确认不含它）")
         lines.append(f"    证据：{r.get('evidence_quote', '')}")
     return "\n".join(lines)
 
@@ -1302,13 +1333,14 @@ def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple
         data = models_mod.add_variant(data, series, variant)
     # 状态门禁
     d = db.get_decision(conn, old_rid)
-    if d is None or d["decision"] not in (db.PENDING, db.PENDING_UNKNOWN, db.PENDING_NEW_VERSION):
+    if d is None or d["decision"] not in (db.PENDING, db.PENDING_UNKNOWN, db.PENDING_NEW_VERSION,
+                                          db.PENDING_SUSPECT):
         cur = d["decision"] if d else "无决策"
         if cur == db.PENDING_CONFLICT:
             return False, (f"该记录是矛盾组（{cur}），请用 vr确认 {aweme_id} <记录码> 逐条裁决，"
                            f"不走校正。")
         return False, (f"该记录当前状态为 {cur}，不可校正"
-                       f"（仅 pending/pending_unknown/pending_new_version 可校正）。")
+                       f"（仅 pending/pending_unknown/pending_new_version/pending_suspect 可校正）。")
     # 3. 构造 corrected_ex：改所有等于 old_rid 的记录（dedup 组），保留 raw/得分/证据
     corrected_ex = copy.deepcopy(ex)
     recs = corrected_ex.get("records", [])

@@ -39,7 +39,7 @@ import eval_gold  # noqa: E402
 
 PROD_HOST = "chivox@100.121.81.8"
 PROD_DATA = "workspace/vreader/data"          # 相对生产机 home
-CHECK_VIDEOS = ["7704993286842354980", "7709426400641502504"]
+CHECK_VIDEOS = ["7704993286842354980", "7709426400641502504", "7712103042400783659"]
 CHECK_PATH = _ROOT / "tests" / "gold" / "token_bug" / "check.json"
 EVAL_ROOT = _ROOT / "data" / "eval"
 BACKOFF = [300, 600, 900]                     # 限流等待（秒），次数即最大重试次数

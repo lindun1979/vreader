@@ -5,7 +5,7 @@
 详细规划见 `docs/plans/vreader-mvp-plan-v6.md`（经 6 轮对抗评审收敛）。
 
 **状态：已上线生产（launchd `ai.chivox.vreader`，运维斯登记）。** 主转写为 Gladia、失败时回落到
-本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 461 项。
+本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 467 项。
 
 ## 纪律（public 仓，硬禁令）
 
@@ -18,7 +18,11 @@
 - record_id = `model_key`（未知模型用 raw 归一）＋`bug_slot`（空 bug_id 用 evidence 指纹）
   ＋难度＋score 的指纹，**不含 confidence**、顺序无关；`auto_ok` 每次按 confidence 重判，
   `approved`/`rejected_conflict` 凭指纹继承恒存（`rejected_conflict` 缺失不 stale）；
-  四态待确认 pending/pending_unknown/pending_conflict/pending_new_version，board 只渲染 auto_ok+approved。
+  五态待确认 pending/pending_unknown/pending_conflict/pending_new_version/pending_suspect，board 只渲染 auto_ok+approved。
+  **疑似历史回顾闸**（2026-11-26）：标题点了某系列的版本（过 version_map、容 `.0` 孪生）而记录是该系列别的版本
+  （博主拿往期成绩对比）→ `pending_suspect`（优先于新版本/低置信判定）：批量确认跳过，`vr明细` 标注原因，
+  属实则 `vr确认 <id> <记录码>` 逐条入榜（未登记版本同事务登记），不属实不用管（随 pending 过期）；
+  回执报「疑似历史回顾」并从名单推断中剔除。标题没提该系列或没给版本 → 不判（标题常只列部分选手）。
 - known_versions 读消费点（prompt 注入、Gladia 热词、决策判定）开只读短连接读已提交集合；
   决策时点集合 B 由入口在 `publish_lock` 内读好传 `apply_decisions(known=...)`；提取输入集合 A
   写入 `known_versions_used`（**永不改写**），决策快照写 `known_versions_used_at_decision`（M08）。
@@ -186,7 +190,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 
 ## 开发与测试
 
-`pytest -q`（461 项全绿，**只在研发机跑**；生产机不跑 pytest）。
+`pytest -q`（467 项全绿，**只在研发机跑**；生产机不跑 pytest）。
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -210,13 +214,14 @@ python ops/model_eval.py run --models "A,B"  # 新模型标准评测：拉快照
 python ops/model_eval.py report <run> [<run>...] [--snapshot <dir>]   # 离线复算（不调 LLM，按当前代码）
 ```
 
-- **模型评测（`ops/model_eval.py`）**：快照=生产 gold 13 条 + 检查视频 7704/7709 的 transcript/extract，
+- **模型评测（`ops/model_eval.py`）**：快照=生产 gold 13 条 + 检查视频 7704/7709/7712 的 transcript/extract，
   外加只读导出的 known_versions（建只含该表的 vreader.db，已学变体靠它）。gold 视频用旧 extract 的
   `known_versions_used`（与历史基线可比），检查视频用生产当前全部 known_versions。按 cliproxy `/v1/models`
   的 `owned_by` 分出口：同出口串行、出口间并行；google 出口请求间隔 30s（key 池与生产共用）。
   cliproxy 无主动限速，但上游 429/503 后凭据**冷却**、冷却期内秒回错误 → 限流类错误等 5/10/15 分钟重试；
   空返回/超时/其他错误不重试。`--out` 指向已有运行目录即续跑。基线：Hydrogen 156/167（≥156 算同档）。
-  检查集真值 `tests/gold/token_bug/check.json`（可选，`batch` 段记未编号批量题）。
+  检查集真值 `tests/gold/token_bug/check.json`（可选，`batch` 段记未编号批量题）；检查视频 7704/7709/7712
+  （7712 防往期回顾被提成本期成绩）。
 
 - 真值集：`tests/gold/token_bug/gold.json`（用户人工标注 13 视频得分 + aweme_id 映射，进仓）；
   `eval_gold.py` 比较键 aweme_id×canonical×bug_id，缺格/多报/重复/冲突全计错，双口径 + 逐格 diff。
@@ -277,3 +282,9 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
   凭据冷却、冷却期内秒回错误，评测据此等待重试。实测 `gpt-6.1-terra` 156/167 = Hydrogen，且快 7～8 倍、无 Gemini 免费 key 503 问题
   → 生产主模型改 terra、兜底只留 Hydrogen（`.env` 备份 `.env.bak.20261120-terra`）。已知问题未修：7709 里 Hydrogen 的记录
   会被归成不带变体的 `Gemini 4` 或 UNKNOWN（各模型都有，归一代码问题，非模型问题）。
+- **2026-11-26 往期回顾被提成本期成绩**：7712（GLM5.4 单人考核）多提 2 条 GLM-5.3：博主拿三个月前的 5.3 成绩对比
+  （「之前5.3是无论如何也没能把它做对过的」），其中 K005 conf 0.98 + 已知版本 → auto_ok 上榜（5.3 王者格多一次尝试），
+  另一条 pending 会被批量确认带上榜；回执的「疑似漏提 5.3×D001」「5.3 基础题 1/9」都是它引起的。已实施：prompt 明令往期成绩
+  不出记录；代码加「疑似历史回顾闸」`pending_suspect`（见不变量；生产 455 条历史记录离线回放只命中 7712 与 7674——后者标题
+  Opus4.8、口播 OPUS5）；7712 进检查集。terra 评测 gold 153/167（7661 的 GPT 5.6 Sol 变体输出时有时无，同 prompt 重跑 9/9，
+  属模型波动）、检查集 27/29（7712 11/11）。生产用 `repair_extract.py` 删 7712 的两条 5.3。
