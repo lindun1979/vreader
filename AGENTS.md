@@ -174,7 +174,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 <!-- topology:v1 -->
 - 产物形态：服务
 - 用户界面：飞书（复用 life-assistant 飞书号，skill_router 命中抖音链接 / `vr` 前缀命令后 HMAC 透传）
-- 部署宿主：office（重内存 ASR 兜底与 agy 登录态都在生产机；研发机不部署）
+- 部署宿主：office（重内存 ASR 兜底 SenseVoice 跑在生产机；研发机不部署）
 
 | 提供 ref | 进程管理 | 健康端点 |
 |---|---|---|
