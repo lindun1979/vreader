@@ -111,7 +111,7 @@
   评测环境缺已知集 + 7668 两格 G002 未编号）；7704 批量题只有 3.8 提对（3.5 的批量证据被丢）。
   **免费 3.7/3.8 常 503 high demand**：cliproxy `request-retry: 3` 会把 3 个 key 一起打进冷却，冷却期内秒回
   `auth_unavailable`；vreader 主模型失败自动落兜底并在回执标注。评测须串行、失败等 5 分钟重试，勿并发。
-  agy 已弃用（3.7 下线、3.8 headless 常 `no output produced`、Argon 额度贵）；`latest:<glob>` 解析代码保留备用。**研发机调 agy 必须走与生产相同的美国代理**（`.env` 的
+  agy 已弃用（3.7 下线、3.8 headless 常 `no output produced`、Argon 额度贵；**2026-12 起 agy 的 3.x Flash 全部退役**，只剩 Gemini 4 系列，`latest:<glob>` 的 `*` 只匹配纯数字版本、对 Gemini 4 命名无效，需写显式 ID）；`latest:<glob>` 解析代码保留备用。**研发机调 agy 必须走与生产相同的美国代理**（`.env` 的
   `AGY_PROXY`），否则双地登录触发 Google 风控（2026-09-25 两机 agy 同时被要求验证账号）。
 - **轮次驱动打分**（2026-09 改，用户确认）：LLM 出 `solved_round`（第几轮做对；钻石/王者可到
   第4轮=白做0分但已解，0=没做对），代码 `derive_from_round` 反推 score/solved/rounds
@@ -241,6 +241,11 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
+- **进行中（2026-12-02 规划完成，未实施）：`vr卡片` 能力卡片**。把青铜~黄金（执行力，一次过率+Wilson 下界）与钻石/王者
+  （复杂问题能力，同场同题对决胜率与难度调整分的百分位综合分；第4轮解出 0.5、第5轮+ 0.1）分开排名，发飞书卡片；
+  `vr榜单`/board.md 不动；需上游 skill_router 加 `vr卡片` 路由与卡片受检发送。另含 WP-E：清理 agy 3.x Flash 退役后过时的
+  `.env.example`/注释。规划 v5（review-loop 4 轮，8.72 分，剩 1 项待实施时实测关闭）在研发机本地
+  `docs/plans/vreader-ability-card-plan-v5.md`（gitignore）；冻结数据快照 `data/eval/ability-snapshot-20261202/`。
 - **2026-10-10 抖音 403 修复**：web detail API 被 Argus 全量拦截（`Uifid Not Found` → 补 uifid 后
   `Signature Not Found`），10-07~10-10 间生效；`fetch_detail` 改走移动端 feed 接口（严格 id 匹配）。
   同时修 ingest 去重：terminal_failed 任务重发即重新排队（此前任何已存在 id 都拒收，与失败通知
