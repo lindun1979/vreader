@@ -2,6 +2,7 @@
 
 普通聊天不匹配任何意图（返回 None，不转发给 vreader）。命令三式：
   vr榜单 / /vreader 榜单            → board
+  vr卡片 / /vreader 卡片            → card
   vr明细 <video_id>                → detail
   vr确认 <video_id> [rid8|rev:xxx] → confirm（批量 / 逐条冲突成员 / 绑版本）
 """
@@ -29,12 +30,13 @@ _DOUYIN_URL = re.compile(r"(v\.douyin\.com/|douyin\.com/(?:video|note)/|iesdouyi
 # vr 与命令词之间允许可选空格（用户常写「vr 帮助」；vr帮助 / vr 帮助 都认）
 _HELP = re.compile(r"^\s*(?:/vreader\s+帮助|vr\s*帮助)\s*$")
 _BOARD = re.compile(r"^\s*(?:/vreader\s+榜单|vr\s*榜单)\s*$")
+_CARD = re.compile(r"^\s*(?:/vreader\s+卡片|vr\s*卡片)\s*$")
 _DETAIL = re.compile(r"^\s*(?:/vreader\s+明细|vr\s*明细)\s+(\S+)\s*$")
 _CONFIRM = re.compile(r"^\s*(?:/vreader\s+确认|vr\s*确认)\s+(\S+)(?:\s+(\S+))?\s*$")
 
 
 def classify(text: str) -> str | None:
-    """返回 'ingest' | 'board' | 'detail' | 'confirm' | 'help' | None。"""
+    """返回 'ingest' | 'board' | 'card' | 'detail' | 'confirm' | 'help' | None。"""
     t = text or ""
     if _HELP.match(t):
         return "help"
@@ -44,6 +46,8 @@ def classify(text: str) -> str | None:
         return "detail"
     if _BOARD.match(t):
         return "board"
+    if _CARD.match(t):
+        return "card"
     if _DOUYIN_URL.search(t):
         return "ingest"
     return None

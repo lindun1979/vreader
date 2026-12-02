@@ -396,19 +396,36 @@ class _Terminal(Exception):
     """不可重试的失败（超限等）。"""
 
 
+def _load_board_snapshot(conn) -> tuple[list[dict], set[str]]:
+    """调用方须持 publish_lock；读取已校验产物及可见决策。"""
+    from channels.token_bug import board
+    ch_dir = config.channel_dir(CHANNEL)
+    extracts = []
+    for ex in board.load_extracts(ch_dir):
+        try:  # 单个坏 extract.json 不放倒榜单（cf5 #5）：schema 层校验跳过
+            extract_mod.validate_extract(ex)
+            extracts.append(ex)
+        except extract_mod.ExtractError:
+            continue
+    return extracts, db.board_visible_ids(conn)
+
+
 def render_board(conn) -> str:
     """C8 publish_render：读产物→校验→渲染→原子写，全程持发布锁（防并发旧覆盖新）。"""
     from channels.token_bug import board
     ch_dir = config.channel_dir(CHANNEL)
     with lock.publish_lock:
-        extracts = []
-        for ex in board.load_extracts(ch_dir):
-            try:  # 单个坏 extract.json 不放倒榜单（cf5 #5）：schema 层校验跳过
-                extract_mod.validate_extract(ex)
-                extracts.append(ex)
-            except extract_mod.ExtractError:
-                continue
-        visible = db.board_visible_ids(conn)
+        extracts, visible = _load_board_snapshot(conn)
         md = board.render(extracts, visible, extract_mod.record_id)
         util.atomic_write_text(ch_dir / "board.md", md)
     return md
+
+
+def build_ability_card(conn) -> tuple[list[str], dict | None]:
+    """锁内取一致快照，锁外统计和渲染；不写业务数据。"""
+    from channels.token_bug import ability
+    with lock.publish_lock:
+        extracts, visible = _load_board_snapshot(conn)
+    records, videos = ability.collect(extracts, visible, extract_mod.record_id)
+    report = ability.compute(records, videos)
+    return ability.render_text(report), ability.render_card(report)

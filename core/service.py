@@ -142,6 +142,14 @@ def handle_board(conn, payload: dict) -> tuple[int, str]:
     return 200, md
 
 
+def handle_card(conn, payload: dict) -> tuple[int, str, dict]:
+    segments, card = pipeline.build_ability_card(conn)
+    extra = {"segments": segments}
+    if card is not None:
+        extra["card"] = card
+    return 200, "".join(segments), extra
+
+
 def _current_result_rev(aweme_id: str) -> str | None:
     from . import extract as ex_mod
     p = ex_mod._paths_extract(aweme_id)
@@ -215,6 +223,7 @@ _HELP_TEXT = (
     "📖 vreader 用法（token 词源模型实测榜单）\n"
     "· 直接发抖音分享链接 → 自动下载/转写/提取，处理完回执\n"
     "· vr榜单 —— 取回最新「模型 × bug 难度」榜单\n"
+    "· vr卡片 —— 能力卡片：执行力（青铜~黄金一次过率）与复杂问题能力（钻石/王者综合分）分开排名\n"
     "· vr明细 <video_id> —— 看某视频逐条明细（记录码 + 状态 + 证据）\n"
     "· vr确认 <video_id> —— 批量确认普通/新版本待确认记录入榜（新版本首次确认即登记）\n"
     "· vr确认 <video_id> <记录码> —— 逐条确认矛盾记录\n"
@@ -308,6 +317,7 @@ def handle_healthz(conn, payload: dict) -> tuple[int, str]:
 _ROUTES = {
     "/ingest": handle_ingest,
     "/board": handle_board,
+    "/card": handle_card,
     "/detail": handle_detail,
     "/confirm": handle_confirm,
     "/help": handle_help,
@@ -321,8 +331,11 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):  # 静音默认日志
         pass
 
-    def _send(self, code: int, reply: str):
-        body = json.dumps({"ok": code == 200, "reply_text": reply}, ensure_ascii=False).encode()
+    def _send(self, code: int, reply: str, extra: dict | None = None):
+        body_data = {"ok": code == 200, "reply_text": reply}
+        if extra:
+            body_data.update(extra)
+        body = json.dumps(body_data, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -350,12 +363,15 @@ class _Handler(BaseHTTPRequestHandler):
             return
         conn = db.connect(db_path())
         try:
-            code, reply = handler(conn, payload)
+            result = handler(conn, payload)
+            code, reply = result[:2]
+            extra = result[2] if len(result) == 3 else None
         except Exception as e:  # noqa: BLE001 兜底：handler 任何异常都不许崩连接
             code, reply = 500, f"内部错误：{str(e)[:100]}"
+            extra = None
         finally:
             conn.close()
-        self._send(code, reply)
+        self._send(code, reply, extra)
 
 
 # ---------- 后台线程 ----------
