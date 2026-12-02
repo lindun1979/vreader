@@ -254,7 +254,10 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
   `VREADER_DATA_DIR`，脚本已指向快照库副本；指错会少 7 个视频）。混合版本演练四种组合均符合预期（旧上游不转发 `vr卡片`；
   新上游 + 旧 vreader 得 404 文本）。WP-E：agy 只剩 Gemini 4 Neon/Carbon/Hydrogen 与 Orchestrator，`latest:gemini-*-flash-*`
   已无匹配；`.env.example` 改为生产现状（openai / gpt-6.1-terra / Gemini 4 Hydrogen），用 agy 须写显式 ID（如 `gemini-4-hydrogen-medium`）。
-  生产未配 `VREADER_ADMIN_CHAT_ID`（只配了 `VREADER_ADMIN_SENDER_ID`），预览按 open_id 私聊发送。
+  生产未配 `VREADER_ADMIN_CHAT_ID`（只配了 `VREADER_ADMIN_SENDER_ID`），预览按 open_id 私聊发送；`service.py` 发往管理员会话的通知
+  因此在生产上从未发出（既有问题，未处理）。**已上线**：vreader `d12990f` → 上游 skill-router `a155078`，生产 `/card` 自检返回卡片
+  （7360 字节、1 段文本），视频数 44/决策 703 未变时 `/board` 重渲染 board.md 字节与部署前一致；用户飞书发 `vr卡片`
+  电脑与手机渲染正常。回滚（已演练、无冲突）：上游 `git revert a155078 61b0d6f`，vreader `git revert d12990f a7a6066 e20567d 2f77935`（WP-E `4ecccbb` 保留）。
 - **2026-10-10 抖音 403 修复**：web detail API 被 Argus 全量拦截（`Uifid Not Found` → 补 uifid 后
   `Signature Not Found`），10-07~10-10 间生效；`fetch_detail` 改走移动端 feed 接口（严格 id 匹配）。
   同时修 ingest 去重：terminal_failed 任务重发即重新排队（此前任何已存在 id 都拒收，与失败通知
