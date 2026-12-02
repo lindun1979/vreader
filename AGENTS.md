@@ -5,7 +5,7 @@
 详细规划见 `docs/plans/vreader-mvp-plan-v6.md`（经 6 轮对抗评审收敛）。
 
 **状态：已上线生产（launchd `ai.chivox.vreader`，运维斯登记）。** 主转写为 Gladia、失败时回落到
-本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 467 项。
+本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 484 项。
 
 ## 纪律（public 仓，硬禁令）
 
@@ -70,6 +70,10 @@
 （`db.requeue_failed_task`，条件 UPDATE 只动 terminal_failed 行）。
 - `vr帮助` 显示用法说明
 - `vr榜单` 取回最新榜单
+- `vr卡片` 能力卡片（飞书 interactive 卡片）：🧠 复杂问题能力（钻石/王者，同场同题对决胜率与难度调整分两个百分位的平均；
+  能力分 第1/2/3/4轮 3/2/1/0.5、第5轮+ 0.1，门槛 ≥4 次）与 🛠 执行力（青铜~黄金，一次过率按 Wilson 95% 下界排，门槛 ≥6 次）
+  分开排名，未达门槛折叠「样本不足」（用户 2026-12 定口径，勿改）。统计在 `channels/token_bug/ability.py`（纯函数），
+  `/card` 端点在 publish_lock 内取与 board 同一快照、锁外统计。卡片超 50 行/28KB 时不带 card，上游改发分段文本（≤18000 字节/段）
 - `vr明细 <video_id>` 看某视频逐条明细（记录码 + 状态 + 完整证据；未知/新版本另显 raw 原文 + 归一三元组）
 - `vr确认 <video_id>` 批量确认普通/新版本待确认记录入榜（**新版本首次确认即登记**，此后同版本自动上榜）；
   `vr确认 <video_id> <记录码>` 逐条确认矛盾记录；`vr确认 <video_id> rev:<版本>` 绑版本确认（防确认过时内容）
@@ -190,7 +194,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 
 ## 开发与测试
 
-`pytest -q`（467 项全绿，**只在研发机跑**；生产机不跑 pytest）。
+`pytest -q`（484 项全绿，**只在研发机跑**；生产机不跑 pytest）。
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -241,11 +245,16 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
-- **进行中（2026-12-02 规划完成，未实施）：`vr卡片` 能力卡片**。把青铜~黄金（执行力，一次过率+Wilson 下界）与钻石/王者
-  （复杂问题能力，同场同题对决胜率与难度调整分的百分位综合分；第4轮解出 0.5、第5轮+ 0.1）分开排名，发飞书卡片；
-  `vr榜单`/board.md 不动；需上游 skill_router 加 `vr卡片` 路由与卡片受检发送。另含 WP-E：清理 agy 3.x Flash 退役后过时的
-  `.env.example`/注释。规划 v5（review-loop 4 轮，8.72 分，剩 1 项待实施时实测关闭）在研发机本地
-  `docs/plans/vreader-ability-card-plan-v5.md`（gitignore）；冻结数据快照 `data/eval/ability-snapshot-20261202/`。
+- **2026-12-02 `vr卡片` 能力卡片 + agy 3.x Flash 退役清理**：`vr榜单` 是 49 行 × 8 列 markdown 纯文本，手机上看是一堆 `|`，
+  总分随出场累加、不分难度。新增 `vr卡片`（口径见「用法」），`vr榜单`/board.md 字节不变（冻结快照新旧 `--render` 一致）。
+  上游 life-assistant skill_router 加 `/card` 路由与受检送达：卡片明确失败回落分段文本，超时不回落（防重复）。
+  规划 v5（review-loop 4 轮 8.72 分）在研发机本地 `docs/plans/vreader-ability-card-plan-v5.md`（gitignore）；遗留 #3
+  （跨文件/DB 混读用例）实施时实测关闭：去掉 `build_ability_card` 的锁，`-k snapshot` 两例都失败。冻结快照
+  `data/eval/ability-snapshot-20261202/check_ability.py` 离线核数两段前五与预期一致（注意 `validate_extract` 读已知集走
+  `VREADER_DATA_DIR`，脚本已指向快照库副本；指错会少 7 个视频）。混合版本演练四种组合均符合预期（旧上游不转发 `vr卡片`；
+  新上游 + 旧 vreader 得 404 文本）。WP-E：agy 只剩 Gemini 4 Neon/Carbon/Hydrogen 与 Orchestrator，`latest:gemini-*-flash-*`
+  已无匹配；`.env.example` 改为生产现状（openai / gpt-6.1-terra / Gemini 4 Hydrogen），用 agy 须写显式 ID（如 `gemini-4-hydrogen-medium`）。
+  生产未配 `VREADER_ADMIN_CHAT_ID`（只配了 `VREADER_ADMIN_SENDER_ID`），预览按 open_id 私聊发送。
 - **2026-10-10 抖音 403 修复**：web detail API 被 Argus 全量拦截（`Uifid Not Found` → 补 uifid 后
   `Signature Not Found`），10-07~10-10 间生效；`fetch_detail` 改走移动端 feed 接口（严格 id 匹配）。
   同时修 ingest 去重：terminal_failed 任务重发即重新排队（此前任何已存在 id 都拒收，与失败通知
