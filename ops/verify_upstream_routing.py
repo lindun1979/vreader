@@ -32,6 +32,10 @@ CASES = [
 
     ("vr榜单", "/board"),
     ("vr 榜单", "/board"),
+    ("vr卡片", "/card"),
+    ("vr 卡片", "/card"),
+    ("/vreader 卡片", "/card"),
+    ("vr卡片 x", None),
     ("看看 https://v.douyin.com/abc123/ 复制打开抖音", "/ingest"),
     ("今天天气不错", None),
     ("这个榜单看起来不错啊", None),
