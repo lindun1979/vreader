@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """提取 prompt 重复评测（只读；不写生产、不写 data 原件）。
 
-对每个视频按 N 次独立运行调用 agy 主通道（不走兜底链，模型 = --model 或 config.LLM_MODEL，
-`latest:<glob>` 会先解析成真实模型 id 并记入元数据），
+对每个视频按 N 次独立运行调用所选通道（不走兜底链）：`--transport` 只选通道（agy/openai），
+`--model` 独立选模型（缺省沿用 config.LLM_MODEL）。用 agy 时必须同时给
+`--transport agy --model gemini-4-hydrogen-medium`，否则会沿用 LLM_MODEL（openai 的模型 ID，
+agy 找不到）；agy 的 `latest:<glob>` 会先解析成真实模型 id 并记入元数据。
 每次在 prompt 末尾追加唯一 nonce 以绕过上游缓存；原始输出与元数据落盘，解析后与
 gold 比分，并统计「同格多条」「省略号证据」「dropped」。同视频多次输出 sha 全同 →
 SUSPECT_CACHE（独立性检查失败，非零退出 3）。
@@ -11,7 +13,8 @@ SUSPECT_CACHE（独立性检查失败，非零退出 3）。
 
 用法：
   python ops/eval_extract_repeat.py --data <数据副本目录> --videos <id,...|gold> \\
-      --runs N --out <输出目录> [--prompt <模板文件>] [--model <agy 模型或 latest:<glob>>]
+      --runs N --out <输出目录> [--prompt <模板文件>] \\
+      [--transport agy --model gemini-4-hydrogen-medium]
 数据副本目录布局同生产 data：<data>/token_bug/<id>/{transcript.txt,extract.json}。
 """
 from __future__ import annotations
@@ -216,8 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prompt")
     ap.add_argument("--gate", help='逐轮门槛，如 "correct>=161,named_over<=3,batch_over<=0"（不达标退出 5）')
     ap.add_argument("--transport", choices=["agy", "openai"],
-                    help="评测通道（默认按 LLM_BACKEND：agy→agy，其余→openai/cliproxy）")
-    ap.add_argument("--model", help="本次评测用的 agy 模型（覆盖 LLM_MODEL，可为 latest:<glob>）")
+                    help="评测通道（只选通道，模型另由 --model 指定；默认按 LLM_BACKEND：agy→agy，其余→openai/cliproxy）")
+    ap.add_argument("--model",
+                    help="--transport agy --model gemini-4-hydrogen-medium（用 agy 时必须同时给，"
+                         "否则沿用 LLM_MODEL 的 openai 模型 ID；缺省取 config.LLM_MODEL，agy 下可为 latest:<glob>）")
     return run(ap.parse_args(argv))
 
 
