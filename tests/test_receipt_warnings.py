@@ -81,6 +81,17 @@ def test_unknown_hints_candidates_and_commands():
     assert not any("无任何记录" in x for x in w)
 
 
+def test_unknown_hints_spaced_asr_garble_deep_thick():
+    """7715：Gladia 糊成「Deep Thick Flash」（带空格）也要给候选与修正命令。"""
+    r = _unk("Deep Thick Flash", "钻石", "D001")
+    ex = {"video_id": "7715", "records": [r]}
+    known = {("DeepSeek", "4", "Flash"), ("DeepSeek", "4.1", "Flash")}
+    text = "\n".join(pipeline._receipt_warnings(ex, {"DeepSeek"}, known))
+    assert "Deep Thick Flash（候选：DeepSeek V4.1 Flash、DeepSeek V4 Flash）" in text
+    rid = extract.record_id("7715", r)[:8]
+    assert f"👉 修正：vr确认 7715 {rid}=DeepSeek/4.1/Flash" in text
+
+
 def test_unknown_without_known_set_keeps_plain_line():
     ex = {"video_id": "7703", "records": [_unk("DeepSick Flash", "王者", "K005")]}
     assert pipeline._receipt_warnings(ex, set()) == ["未识别模型 1 条"]

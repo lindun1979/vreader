@@ -5,7 +5,7 @@
 详细规划见 `docs/plans/vreader-mvp-plan-v6.md`（经 6 轮对抗评审收敛）。
 
 **状态：已上线生产（launchd `ai.chivox.vreader`，运维斯登记）。** 主转写为 Gladia、失败时回落到
-本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 484 项。
+本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 485 项。
 
 ## 纪律（public 仓，硬禁令）
 
@@ -194,7 +194,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 
 ## 开发与测试
 
-`pytest -q`（484 项全绿，**只在研发机跑**；生产机不跑 pytest）。
+`pytest -q`（485 项全绿，**只在研发机跑**；生产机不跑 pytest）。
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -245,6 +245,7 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
+- **2026-12-04 7715 Step 5.0 正式版 vs DeepSeek Flash**：「九道基础 Bug 全都一轮通过」被批量题机制正确展开为 9 条（12 分），无需改逻辑；Step 5.0（正式版，无变体）首次出现走 pending_new_version，用户 `vr确认` 登记。3 条 DeepSeek 未口播版本保持 UNKNOWN，用户校正为 V4.1 Flash。修：DeepSeek 别名补 `deep thick`（原只有无空格 `deepthick`，回执对「Deep Thick Flash」给不出候选/修正命令）。
 - **2026-12-02 `vr卡片` 能力卡片 + agy 3.x Flash 退役清理**：`vr榜单` 是 49 行 × 8 列 markdown 纯文本，手机上看是一堆 `|`，
   总分随出场累加、不分难度。新增 `vr卡片`（口径见「用法」），`vr榜单`/board.md 字节不变（冻结快照新旧 `--render` 一致）。
   上游 life-assistant skill_router 加 `/card` 路由与受检送达：卡片明确失败回落分段文本，超时不回落（防重复）。

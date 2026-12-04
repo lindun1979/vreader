@@ -36,7 +36,7 @@ DeepSeek:
   format: "DeepSeek V{v}"
   version_letter: V
   # 别名含 ASR 常见糊写（deepsick/deepseq/deepthick/gipsec/epsic 等），系列名靠这些锚定
-  aliases: [deepseek, deep seek, deepsick, deep sick, deepseq, deepthick, gipsec, epsic, 深度求索, 深度球锁, ds]
+  aliases: [deepseek, deep seek, deepsick, deep sick, deepseq, deepthick, deep thick, gipsec, epsic, 深度求索, 深度球锁, ds]
   variants:
     Pro:
       aliases: [pro]
