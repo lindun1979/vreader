@@ -5,7 +5,7 @@
 详细规划见 `docs/plans/vreader-mvp-plan-v6.md`（经 6 轮对抗评审收敛）。
 
 **状态：已上线生产（launchd `ai.chivox.vreader`，运维斯登记）。** 主转写为 Gladia、失败时回落到
-本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 485 项。
+本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 486 项。
 
 ## 纪律（public 仓，硬禁令）
 
@@ -52,7 +52,7 @@
 - **批量公布题**（2026-11）：博主一句话公布、未念编号、结果相同的基础题，LLM 出 `batch_count`，代码按
   (model_key, 等级, score) 分组**取最大 N（不求和）**展开为 N 条，写 `batch_slot="<score>-<k>"`；身份槽 `b:<batch_slot>`
   （与输出顺序无关；无 batch_slot 的旧记录身份不变），`_backfill_bug_ids` 跳过。只限青铜/白银/黄金，容量闸
-  （点名+batch ≤3/等级），confidence 封顶 0.6 强制复核；同组不同原文被合并记 `batch_merged` 并回执提示。
+  （点名+batch ≤5/等级；史山考核每级 3 道、第一代史山 25 题每级 5 道），confidence 封顶 0.6 强制复核；同组不同原文被合并记 `batch_merged` 并回执提示。
   校正命令拒绝 batch 记录（journal 只记单 rid），走 `repair_extract.py`（delete+add，可 `manual_triple`）。
   gold 评测里 batch 一律计「batch 多报」。
 - **提取模型可观测**（2026-11）：extract 顶层 `llm_model`（实际 transport:model）、降级时 `llm_fallback_reason`
@@ -194,7 +194,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 
 ## 开发与测试
 
-`pytest -q`（485 项全绿，**只在研发机跑**；生产机不跑 pytest）。
+`pytest -q`（486 项全绿，**只在研发机跑**；生产机不跑 pytest）。
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -245,6 +245,10 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
+- **2026-12-21 7719 容量闸 3→5**：GPT 6.3 Astra 速通第一代史山 25 题（每级 5 道），LLM 正确输出青铜/白银/黄金各 `batch_count=5`，
+  被写死的「每级 ≤3」容量闸整级丢弃（回执「batch 超容量 3 条」）。闸改 5、prompt 补第一代先验；7719 用 `repair_extract.py`
+  把被丢的 15 条原样加回（不重跑 LLM，22 条/36 分，全 pending_new_version 待 `vr确认`）。转写里 K001/D004/D005 从未被口播
+  （只有「最终25个全部拿下」一句），按规则不入榜，待用户看视频确认。
 - **2026-12-04 7715 Step 5.0 正式版 vs DeepSeek Flash**：「九道基础 Bug 全都一轮通过」被批量题机制正确展开为 9 条（12 分），无需改逻辑；Step 5.0（正式版，无变体）首次出现走 pending_new_version，用户 `vr确认` 登记。3 条 DeepSeek 未口播版本保持 UNKNOWN，用户校正为 V4.1 Flash。修：DeepSeek 别名补 `deep thick`（原只有无空格 `deepthick`，回执对「Deep Thick Flash」给不出候选/修正命令）。
 - **2026-12-02 `vr卡片` 能力卡片 + agy 3.x Flash 退役清理**：`vr榜单` 是 49 行 × 8 列 markdown 纯文本，手机上看是一堆 `|`，
   总分随出场累加、不分难度。新增 `vr卡片`（口径见「用法」），`vr榜单`/board.md 字节不变（冻结快照新旧 `--render` 一致）。
