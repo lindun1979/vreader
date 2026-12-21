@@ -196,7 +196,7 @@ def _backfill_bug_ids(records: list[dict]) -> tuple[list[dict], int]:
 
 # ---------- 批量公布题（plan batch-bugs D-A）----------
 _BATCH_LEVELS = ("青铜", "白银", "黄金")   # 基础题；钻石/王者博主逐题验证，不允许批量
-_BASIC_PER_LEVEL = 3                      # 史山考核基础题每等级 3 道（容量闸）
+_BASIC_PER_LEVEL = 5                      # 基础题每等级上限（容量闸）：史山考核 3 道、第一代史山 25 题每级 5 道
 _BATCH_MAX = 9
 
 
@@ -215,7 +215,7 @@ def _expand_batches(aweme_id: str, records: list[dict], dropped: list[dict]
     """把带 _batch_count 的记录确定性展开（与输出顺序无关）：
     按 (model_key, 等级, score) 分组，组内**取最大 N**（同组多条视为同一批题的重复描述，保守合并）；
     证据取 N 最大者，平局取归一化 quote 最小、再取原文最小；confidence 取组内最小再封顶 0.6；
-    容量闸：点名编号数 + 该等级各组 N 之和 > 3 → 该模型该等级 batch 全丢（点名记录保留）。
+    容量闸：点名编号数 + 该等级各组 N 之和 > _BASIC_PER_LEVEL(5) → 该模型该等级 batch 全丢（点名记录保留）。
     展开记录写 batch_slot="<score>-<k>"。返回 (新记录列表, batch_merged)。"""
     plain = [r for r in records if "_batch_count" not in r]
     groups: dict[tuple, list[dict]] = {}

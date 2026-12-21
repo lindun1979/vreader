@@ -74,9 +74,16 @@ def test_one_bad_evidence_uses_good_one():
 
 
 def test_capacity_gate_drops_level_batches_keeps_named():
-    ex = _build([S001, _b("白银", 3)])
+    ex = _build([S001, _b("白银", 5)])
     assert _batch(ex, "白银") == [] and [r["bug_id"] for r in ex["records"]] == ["S001"]
     assert any(d["reason"] == "batch 超容量" for d in ex["dropped"])
+
+
+def test_full_level_batch_of_five_expands():
+    # 第一代史山 25 题每级 5 道：「青铜白银黄金这15道基础题目都是一轮作对的」（7719）
+    ex = _build([_b(lv, 5) for lv in ("青铜", "白银", "黄金")])
+    assert [len(_batch(ex, lv)) for lv in ("青铜", "白银", "黄金")] == [5, 5, 5]
+    assert not any(d["reason"] == "batch 超容量" for d in ex.get("dropped", []))
 
 
 def test_invalid_batch_dropped():
