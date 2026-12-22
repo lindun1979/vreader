@@ -247,8 +247,9 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ## 迭代记录
 - **2026-12-21 7719 容量闸 3→5**：GPT 6.3 Astra 速通第一代史山 25 题（每级 5 道），LLM 正确输出青铜/白银/黄金各 `batch_count=5`，
   被写死的「每级 ≤3」容量闸整级丢弃（回执「batch 超容量 3 条」）。闸改 5、prompt 补第一代先验；7719 用 `repair_extract.py`
-  把被丢的 15 条原样加回（不重跑 LLM，22 条/36 分，全 pending_new_version 待 `vr确认`）。转写里 K001/D004/D005 从未被口播
-  （只有「最终25个全部拿下」一句），按规则不入榜，待用户看视频确认。
+  把被丢的 15 条原样加回（不重跑 LLM，22 条/36 分）。转写里 K001/D004/D005 从未被口播（只有「最终25个全部拿下」一句），视频末尾结果图也只列
+  K004/K005 一轮、基础 15 道一轮、两轮 5 道（D001~003/K002/K003）；用户定按排除法补为第 1 轮（证据用「全部拿下」原句，
+  conf 0.58），再次 `repair_extract.py` 加 3 条 → 25 条/45 分，全 pending_new_version 待 `vr确认`。
 - **2026-12-04 7715 Step 5.0 正式版 vs DeepSeek Flash**：「九道基础 Bug 全都一轮通过」被批量题机制正确展开为 9 条（12 分），无需改逻辑；Step 5.0（正式版，无变体）首次出现走 pending_new_version，用户 `vr确认` 登记。3 条 DeepSeek 未口播版本保持 UNKNOWN，用户校正为 V4.1 Flash。修：DeepSeek 别名补 `deep thick`（原只有无空格 `deepthick`，回执对「Deep Thick Flash」给不出候选/修正命令）。
 - **2026-12-02 `vr卡片` 能力卡片 + agy 3.x Flash 退役清理**：`vr榜单` 是 49 行 × 8 列 markdown 纯文本，手机上看是一堆 `|`，
   总分随出场累加、不分难度。新增 `vr卡片`（口径见「用法」），`vr榜单`/board.md 字节不变（冻结快照新旧 `--render` 一致）。
