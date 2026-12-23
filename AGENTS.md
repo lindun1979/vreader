@@ -255,6 +255,8 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
   `DeepSeek V4.1 Flash`（与 1017 同行合并）。新增 `vr确认 <vid> 全部未识别=…`；DeepSeek 别名补 `deepthink`/`deep think`。
   生产数据副本回放：12 条→V4.1 Flash，该行 36→49 分。7722（Opus 5.6 vs Gemini Helium）用户已用现有命令确认：Opus 5.6 新版本、
   Helium 登记为 Gemini 4 新变体；Helium K004 第 3 轮转写未念结果（只在画面），用户看视频确认未做出。
+  **已上线**（`1e230cf`）：用户飞书发 `全部未识别=DeepSeek/4.1/Flash`，生产 12 条 approved/12 条 stale、journal op done，
+  榜单该行 49 分第 1，与副本回放一致。
 - **2026-12-21 7719 容量闸 3→5**：GPT 6.3 Astra 速通第一代史山 25 题（每级 5 道），LLM 正确输出青铜/白银/黄金各 `batch_count=5`，
   被写死的「每级 ≤3」容量闸整级丢弃（回执「batch 超容量 3 条」）。闸改 5、prompt 补第一代先验；7719 用 `repair_extract.py`
   把被丢的 15 条原样加回（不重跑 LLM，22 条/36 分）。转写里 K001/D004/D005 从未被口播（只有「最终25个全部拿下」一句），视频末尾结果图也只列
