@@ -5,7 +5,7 @@
 详细规划见 `docs/plans/vreader-mvp-plan-v6.md`（经 6 轮对抗评审收敛）。
 
 **状态：已上线生产（launchd `ai.chivox.vreader`，运维斯登记）。** 主转写为 Gladia、失败时回落到
-本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 486 项。
+本地 SenseVoiceSmall，生产提取走 osaka cliproxy 的 `gpt-6.1-terra`、兜底 `Gemini 4 Hydrogen`（2026-11-20 起；弃用 agy）。研发测试全量 490 项。
 
 ## 纪律（public 仓，硬禁令）
 
@@ -78,6 +78,7 @@
 - `vr确认 <video_id>` 批量确认普通/新版本待确认记录入榜（**新版本首次确认即登记**，此后同版本自动上榜）；
   `vr确认 <video_id> <记录码>` 逐条确认矛盾记录；`vr确认 <video_id> rev:<版本>` 绑版本确认（防确认过时内容）
 - `vr确认 <video_id> <记录码>[@<result_rev>]=<系列>/<版本>[/<变体>]` **校正模型名并确认**（见下「校正命令」）
+- `vr确认 <video_id> 全部未识别=<系列>/<版本>[/<变体>]` **整视频校正**：本视频所有 pending_unknown（含批量题）一次改名并确认（见下「校正命令」）
 
 ## 管线与架构
 
@@ -161,6 +162,10 @@ pending_new_version 记录人工指定三元组，一步「改 extract 四字段
 `--resolve-correction <op_id> <keep-file|apply-journal>`（停 serve、取 flock）二选一。
 `keep-file` 保留全局版本登记、仅回退产物。含空格系列名（Claude Opus 等）与批量记录（batch_slot）不支持，走手改
 （批量记录用 `ops/repair_extract.py` 整组 delete+add）。
+**整视频校正**（2026-12-23）：`全部未识别=系列/版本[/变体]` 只动本视频 pending_unknown 记录（其他状态不碰），
+**批量题一起改**（整组改名，身份 `b:<batch_slot>` 不变；单条校正仍拒批量记录）；单事务 + 单条 journal op
+（op 的 old_rid/new_rid 列存逗号拼接，仅展示用）。改名后彼此撞身份（同一题被提成几个不同的未识别模型）或撞本视频已有记录 → 整体拒绝。
+不按原文名拦（同一模型常有多种糊写），回执逐条列原文名供核对，混入别的模型须人工回退。上游 skill_router 的 `\S+` 参数槽已放行，无需改上游。
 **新变体无条件接受**（V-M17，用户 2026-10 定：人工标定优先于清单）：已知系列下 models.yml 未声明的变体
 （如 `gemini/4/Argon`）原样接受（首次输入定大小写，此后忽略大小写复用），同事务登记进 `known_versions`；
 `models.load_series()` 每次合并「known_versions 中 yml 外的变体」（只读短连接），变体名本身作别名
@@ -194,7 +199,7 @@ launchd 管理（禁 nohup），登记运维斯 SERVICES.md。
 
 ## 开发与测试
 
-`pytest -q`（486 项全绿，**只在研发机跑**；生产机不跑 pytest）。
+`pytest -q`（490 项全绿，**只在研发机跑**；生产机不跑 pytest）。
 
 ```bash
 python3.11 -m venv .venv && . .venv/bin/activate
@@ -245,6 +250,11 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
+- **2026-12-23 整视频校正命令 + 7719/7722**：主播开始一句话公布多题、多模型同场，7719844487102516489（DeepSeek Flash 1214，
+  9 道基础题一句话全过）12 条全部 UNKNOWN（未口播版本 + `DeepThink` 糊写），其中 8 条批量记录单条校正不收。用户定 1214 记
+  `DeepSeek V4.1 Flash`（与 1017 同行合并）。新增 `vr确认 <vid> 全部未识别=…`；DeepSeek 别名补 `deepthink`/`deep think`。
+  生产数据副本回放：12 条→V4.1 Flash，该行 36→49 分。7722（Opus 5.6 vs Gemini Helium）用户已用现有命令确认：Opus 5.6 新版本、
+  Helium 登记为 Gemini 4 新变体；Helium K004 第 3 轮转写未念结果（只在画面），用户看视频确认未做出。
 - **2026-12-21 7719 容量闸 3→5**：GPT 6.3 Astra 速通第一代史山 25 题（每级 5 道），LLM 正确输出青铜/白银/黄金各 `batch_count=5`，
   被写死的「每级 ≤3」容量闸整级丢弃（回执「batch 超容量 3 条」）。闸改 5、prompt 补第一代先验；7719 用 `repair_extract.py`
   把被丢的 15 条原样加回（不重跑 LLM，22 条/36 分）。转写里 K001/D004/D005 从未被口播（只有「最终25个全部拿下」一句），视频末尾结果图也只列

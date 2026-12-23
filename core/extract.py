@@ -1282,34 +1282,59 @@ def resume_pending_corrections(conn, aweme_id: str | None = None) -> bool:
     return wrote
 
 
+def _load_for_correction(conn, aweme_id: str):
+    """校正前置：恢复本视频未完成 op（仍未完成则阻断）+ 读产物。
+    → (err, p, source_sha, ex, by_rid)；err 非 None 时其余为 None。"""
+    # 1. 先恢复本视频未完成 op；仍未完成（committed/needs_review）→ 阻断新校正
+    resume_pending_corrections(conn, aweme_id)
+    op = db.unfinished_op_for(conn, aweme_id)
+    if op is not None:
+        return (f"该视频有未完成校正（op {op['op_id'][:8]}，状态 {op['status']}）"
+                f"{'：' + op['last_error'] if op['last_error'] else ''}\n"
+                f"请停 serve 后执行：python -m core.cli --resolve-correction "
+                f"{op['op_id']} <keep-file|apply-journal>"), None, None, None, None
+    # 2. 纯读 + 计算（零副作用）
+    p = _paths_extract(aweme_id)
+    if p is None:
+        return f"找不到该视频的提取结果（{aweme_id}）。", None, None, None, None
+    try:
+        source_bytes = Path(p).read_bytes()
+    except OSError as e:
+        return f"读取产物失败：{e}", None, None, None, None
+    source_sha = hashlib.sha256(source_bytes).hexdigest()
+    try:
+        ex = json.loads(source_bytes.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        return f"产物 JSON 解析失败：{e}", None, None, None, None
+    by_rid, _ = _dedup_records(aweme_id, ex.get("records", []))
+    return None, p, source_sha, ex, by_rid
+
+
+def correct_all_unknown(conn, aweme_id: str, series_in: str, version_in: str, variant_in: str,
+                        approver: str) -> tuple[bool, str]:
+    """`vr确认 <vid> 全部未识别=系列/版本[/变体]`：把本视频所有 pending_unknown 记录（含批量题）
+    一次校正为同一三元组并确认上榜，单事务 + 单条 journal op。其他状态的记录不动。
+    批量记录整组一起改名，身份 b:<batch_slot> 不变，只有与目标模型已有记录撞身份才拒绝。
+    调用方须已持 publish_lock。"""
+    err, p, source_sha, ex, by_rid = _load_for_correction(conn, aweme_id)
+    if err:
+        return False, err
+    rids = [rid for rid in by_rid
+            if (d := db.get_decision(conn, rid)) is not None and d["decision"] == db.PENDING_UNKNOWN]
+    if not rids:
+        return False, f"该视频没有未识别（pending_unknown）的记录（{aweme_id}）。"
+    return _apply_correction(conn, aweme_id, p, source_sha, ex, rids,
+                             series_in, version_in, variant_in, approver)
+
+
 def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple[bool, str]:
     """校正某待确认记录的模型三元组并确认上榜（一步：改 extract 四字段 → 登记 known_version →
     决策=APPROVED → 落盘），崩溃可自愈（correction_operations journal + CAS 恢复）。
     `correction` 为 routing.Correction（rid/result_rev/series/version/variant）。
     调用方（handle_confirm）须已持 publish_lock、并已校验 result_rev。"""
-    from . import util
-    # 1. 先恢复本视频未完成 op；仍未完成（committed/needs_review）→ 阻断新校正
-    resume_pending_corrections(conn, aweme_id)
-    op = db.unfinished_op_for(conn, aweme_id)
-    if op is not None:
-        return False, (f"该视频有未完成校正（op {op['op_id'][:8]}，状态 {op['status']}）"
-                       f"{'：' + op['last_error'] if op['last_error'] else ''}\n"
-                       f"请停 serve 后执行：python -m core.cli --resolve-correction "
-                       f"{op['op_id']} <keep-file|apply-journal>")
-    # 2. 纯读 + 计算（零副作用）
-    p = _paths_extract(aweme_id)
-    if p is None:
-        return False, f"找不到该视频的提取结果（{aweme_id}）。"
-    try:
-        source_bytes = Path(p).read_bytes()
-    except OSError as e:
-        return False, f"读取产物失败：{e}"
-    source_sha = hashlib.sha256(source_bytes).hexdigest()
-    try:
-        ex = json.loads(source_bytes.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        return False, f"产物 JSON 解析失败：{e}"
-    by_rid, _ = _dedup_records(aweme_id, ex.get("records", []))
+    err, p, source_sha, ex, by_rid = _load_for_correction(conn, aweme_id)
+    if err:
+        return False, err
     matches = [x for x in by_rid if x == correction.rid or x.startswith(correction.rid)]
     if not matches:
         return False, f"没有匹配 {correction.rid} 的记录（明细可能已更新，请重看 vr明细 {aweme_id}）。"
@@ -1318,19 +1343,9 @@ def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple
     old_rid = matches[0]
     if by_rid[old_rid].get("batch_slot"):
         # 批量记录整组共用身份序号，逐条改名会与目标模型已有的 b:<score>-k 撞身份（plan batch-bugs D-A）
-        return False, ("批量记录（未念编号、按组展开）不支持校正命令，请用 "
-                       "ops/repair_extract.py 整组改（delete + add，可带 manual_triple）。")
-    # 归一三元组（人工即权威，不锚定；已知系列下的新变体无条件接受，V-M17）
-    data = models_mod.load_series()
-    try:
-        canonical, series, stored_version, variant = models_mod.normalize_triple(
-            correction.series, correction.version, correction.variant,
-            data=data, allow_new_variant=True, known=db.list_known_versions(conn))
-    except models_mod.ConfigError as e:
-        return False, f"模型名无法归一：{e}"
-    new_variant = bool(variant) and variant not in models_mod._series_variants(data[series])
-    if new_variant:  # 尚未入库：用临时系列表预校验，提交登记后 load_series 自然可见
-        data = models_mod.add_variant(data, series, variant)
+        return False, ("批量记录（未念编号、按组展开）不支持单条校正，未识别的请用 "
+                       f"vr确认 {aweme_id} 全部未识别=<系列>/<版本>[/<变体>] 整视频一起改；"
+                       "其他情况用 ops/repair_extract.py 整组改（delete + add，可带 manual_triple）。")
     # 状态门禁
     d = db.get_decision(conn, old_rid)
     if d is None or d["decision"] not in (db.PENDING, db.PENDING_UNKNOWN, db.PENDING_NEW_VERSION,
@@ -1341,17 +1356,41 @@ def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple
                            f"不走校正。")
         return False, (f"该记录当前状态为 {cur}，不可校正"
                        f"（仅 pending/pending_unknown/pending_new_version/pending_suspect 可校正）。")
+    return _apply_correction(conn, aweme_id, p, source_sha, ex, [old_rid],
+                             correction.series, correction.version, correction.variant, approver)
+
+
+def _apply_correction(conn, aweme_id: str, p, source_sha: str, ex: dict, old_rids: list[str],
+                      series_in: str, version_in: str, variant_in: str,
+                      approver: str) -> tuple[bool, str]:
+    """把 old_rids（已过状态门禁）一起改成同一三元组并确认：单事务 + 单条 journal op
+    （多条时 op 的 old_rid/new_rid 列存逗号拼接，仅供展示；恢复只靠 target json + sha CAS）。"""
+    from . import util
+    # 归一三元组（人工即权威，不锚定；已知系列下的新变体无条件接受，V-M17）
+    data = models_mod.load_series()
+    try:
+        canonical, series, stored_version, variant = models_mod.normalize_triple(
+            series_in, version_in, variant_in,
+            data=data, allow_new_variant=True, known=db.list_known_versions(conn))
+    except models_mod.ConfigError as e:
+        return False, f"模型名无法归一：{e}"
+    new_variant = bool(variant) and variant not in models_mod._series_variants(data[series])
+    if new_variant:  # 尚未入库：用临时系列表预校验，提交登记后 load_series 自然可见
+        data = models_mod.add_variant(data, series, variant)
     # 3. 构造 corrected_ex：改所有等于 old_rid 的记录（dedup 组），保留 raw/得分/证据
     corrected_ex = copy.deepcopy(ex)
     recs = corrected_ex.get("records", [])
-    idxs = [i for i, r in enumerate(recs) if _record_id(aweme_id, r) == old_rid]
-    if not idxs:
-        return False, "内部错误：未定位到待改记录。"
-    for i in idxs:
-        r = recs[i]
-        r["model_series"], r["model_version"] = series, stored_version
-        r["model_variant"], r["model_canonical"] = variant, canonical
-    new_rid = _record_id(aweme_id, recs[idxs[0]])
+    orig_rids = [_record_id(aweme_id, r) for r in recs]
+    pairs: list[tuple[str, str, dict]] = []   # (old_rid, new_rid, 代表记录)
+    for old_rid in old_rids:
+        idxs = [i for i, x in enumerate(orig_rids) if x == old_rid]
+        if not idxs:
+            return False, "内部错误：未定位到待改记录。"
+        for i in idxs:
+            r = recs[i]
+            r["model_series"], r["model_version"] = series, stored_version
+            r["model_variant"], r["model_canonical"] = variant, canonical
+        pairs.append((old_rid, _record_id(aweme_id, recs[idxs[0]]), recs[idxs[0]]))
     corrected_ex["result_rev"] = result_rev(aweme_id, recs)
     # 决策溯源快照（仅 v2 产物；known_versions_used/snapshot 不改）
     known_before = db.list_known_versions(conn)
@@ -1368,37 +1407,44 @@ def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple
     # 精确字节（步骤 6 写入同一串，保证下次恢复 CAS 命中 target_sha）
     target_json = json.dumps(corrected_ex, ensure_ascii=False, indent=2)
     target_sha = hashlib.sha256(target_json.encode("utf-8")).hexdigest()
-    # 4. 碰撞检查（仅 rid 变化时）
-    if new_rid != old_rid and db.get_decision(conn, new_rid) is not None:
-        return False, (f"校正后记录码 {new_rid[:8]} 与本视频已有记录冲突，拒绝"
-                       f"（避免误合并/误带确认）。")
+    # 4. 碰撞检查（仅 rid 变化时）：改名后彼此撞身份（多个未识别其实是同一格）或撞已有记录 → 拒绝
+    new_rids = [n for _, n, _ in pairs]
+    if len(set(new_rids)) != len(new_rids):
+        return False, ("校正后有记录身份重合（同一题被提成了几个不同的未识别模型），拒绝；"
+                       "请 vr明细 后逐条校正。")
+    for old_rid, new_rid, _ in pairs:
+        if new_rid != old_rid and db.get_decision(conn, new_rid) is not None:
+            return False, (f"校正后记录码 {new_rid[:8]} 与本视频已有记录冲突，拒绝"
+                           f"（避免误合并/误带确认）。")
     # 5. 自控单事务
     op_id = uuid.uuid4().hex
     now = time.time()
     ev, ph = corrected_ex.get("extractor_version", ""), corrected_ex.get("prompt_hash", "")
     try:
         db.register_known_version(conn, series, stored_version, variant, approver, commit=False)
-        if new_rid == old_rid:
-            cur = conn.execute(
-                "UPDATE record_decisions SET decision=?, approved_by=?, approved_at=?"
-                " WHERE record_id=? AND aweme_id=?",
-                (db.APPROVED, approver, now, old_rid, aweme_id))
-            if cur.rowcount != 1:
-                conn.rollback()
-                return False, "内部错误：决策行更新未命中，已回滚。"
-        else:
-            cur = conn.execute(
-                "UPDATE record_decisions SET decision=? WHERE record_id=? AND aweme_id=?",
-                (db.STALE, old_rid, aweme_id))
-            if cur.rowcount != 1:
-                conn.rollback()
-                return False, "内部错误：旧决策行更新未命中，已回滚。"
-            conn.execute(
-                "INSERT INTO record_decisions(record_id, aweme_id, decision, extractor_version,"
-                " prompt_hash, approved_by, approved_at, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (new_rid, aweme_id, db.APPROVED, ev, ph, approver, now, now))
-        db.insert_correction_op(conn, op_id=op_id, aweme_id=aweme_id, old_rid=old_rid,
-                                new_rid=new_rid, target_extract_json=target_json,
+        for old_rid, new_rid, _ in pairs:
+            if new_rid == old_rid:
+                cur = conn.execute(
+                    "UPDATE record_decisions SET decision=?, approved_by=?, approved_at=?"
+                    " WHERE record_id=? AND aweme_id=?",
+                    (db.APPROVED, approver, now, old_rid, aweme_id))
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    return False, "内部错误：决策行更新未命中，已回滚。"
+            else:
+                cur = conn.execute(
+                    "UPDATE record_decisions SET decision=? WHERE record_id=? AND aweme_id=?",
+                    (db.STALE, old_rid, aweme_id))
+                if cur.rowcount != 1:
+                    conn.rollback()
+                    return False, "内部错误：旧决策行更新未命中，已回滚。"
+                conn.execute(
+                    "INSERT INTO record_decisions(record_id, aweme_id, decision, extractor_version,"
+                    " prompt_hash, approved_by, approved_at, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                    (new_rid, aweme_id, db.APPROVED, ev, ph, approver, now, now))
+        db.insert_correction_op(conn, op_id=op_id, aweme_id=aweme_id,
+                                old_rid=",".join(o for o, _, _ in pairs),
+                                new_rid=",".join(new_rids), target_extract_json=target_json,
                                 source_sha=source_sha, target_sha=target_sha, commit=False)
         conn.commit()
     except sqlite3.IntegrityError as e:
@@ -1414,9 +1460,19 @@ def correct_and_confirm(conn, aweme_id: str, correction, approver: str) -> tuple
         return False, ("版本已登记、决策已更新，产物写入待恢复；重发本命令或重启服务将自动补齐。")
     db.mark_op_status(conn, op_id, db.CORR_DONE, resolved_at=time.time(), commit=True)
     tri = f"{series}/{stored_version}" + (f"/{variant}" if variant else "")
-    return True, (f"已校正 [{old_rid[:8]}]→[{new_rid[:8]}]：{canonical}"
-                  f"（三元组 {tri}），已登记版本并确认上榜。"
-                  + (f"\n新变体 {series} {variant} 已登记，此后自动识别。" if new_variant else ""))
+    tail = f"\n新变体 {series} {variant} 已登记，此后自动识别。" if new_variant else ""
+    if len(pairs) == 1:
+        old_rid, new_rid, _ = pairs[0]
+        return True, (f"已校正 [{old_rid[:8]}]→[{new_rid[:8]}]：{canonical}"
+                      f"（三元组 {tri}），已登记版本并确认上榜。" + tail)
+    lines = [f"已把 {len(pairs)} 条未识别记录校正为 {canonical}（三元组 {tri}），已登记版本并确认上榜："]
+    for old_rid, new_rid, r in pairs:
+        bug = r.get("bug_id") or ("批量" + r["batch_slot"] if r.get("batch_slot") else "无编号")
+        lines.append(f"  [{old_rid[:8]}]→[{new_rid[:8]}] {r.get('bug_level', '')} {bug}"
+                     f" · {r.get('score', 0)} 分 · 原文名「{r.get('model_raw', '')}」")
+    lines.append(f"合计 {sum(r.get('score', 0) for _, _, r in pairs)} 分。"
+                 "请核对原文名：若混入了别的模型，需按回滚手册人工回退。")
+    return True, "\n".join(lines) + tail
 
 
 def resolve_correction(conn, op_id: str, mode: str) -> tuple[bool, str]:

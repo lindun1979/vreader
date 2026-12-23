@@ -171,6 +171,14 @@ def handle_confirm(conn, payload: dict) -> tuple[int, str]:
         return 200, "用法：vr确认 <video_id> [<记录码>|rev:<版本>]"
     with lock.publish_lock:  # C8 publish_confirm：批准与渲染对 worker 原子（锁内一致快照）
         # 校正 + 确认（arg 含 '='：<记录码>@<result_rev>=<系列>/<版本>[/<变体>]）
+        if arg and arg.startswith("全部未识别"):
+            tri = routing.parse_correct_all(arg)
+            if tri is None:
+                return 200, "整视频校正语法：vr确认 <video_id> 全部未识别=<系列>/<版本>[/<变体>]"
+            ok, msg = ex_mod.correct_all_unknown(conn, video_id, *tri, sender_id)
+            if ok:
+                pipeline.render_board(conn)
+            return 200, msg
         if arg and "=" in arg:
             corr = routing.parse_correction(arg)
             if corr is None:
@@ -230,14 +238,16 @@ _HELP_TEXT = (
     "· vr确认 <video_id> rev:<版本> —— 绑版本确认（防确认过时内容）\n"
     "· vr确认 <video_id> <记录码>[@<result_rev>]=<系列>/<版本>[/<变体>] —— 校正模型名并确认\n"
     "  （救未知/糊错版本；首次即登记该版本；已知系列下的新变体直接接受并登记；\n"
-    "   记录码取自 vr明细；@result_rev 可选防陈旧）\n"
+    "   记录码取自 vr明细；@result_rev 可选防陈旧）\n"    "· vr确认 <video_id> 全部未识别=<系列>/<版本>[/<变体>] —— 整视频校正\n"
+    "  （本视频所有 UNKNOWN 记录一次改名并确认，含「九道全过」这类批量题；其他状态不动；\n"
+    "   回执逐条列原文名，混入别的模型须人工回退，多模型视频先 vr明细 看清再用）\n"
     "\n"
     "· 系列名怎么写（校正命令最容易踩的坑）\n"
     "  写「系列键」：不带版本字母、不带空格\n"
     "  · Kimi K3.1 Pro        → =Kimi/3.1/Pro        （去掉 K）\n"
     "  · DeepSeek V4.1 Flash  → =DeepSeek/4.1/Flash  （去掉 V）\n"
     "  含空格的系列（Claude Opus / Mistral Large）暂不支持校正，需手改\n"
-    "· 明细里 UNKNOWN 的记录不会被批量确认，必须逐条校正\n"
+    "· 明细里 UNKNOWN 的记录不会被批量确认，须逐条校正或用「全部未识别=」\n"
     "· vr帮助 —— 显示本说明")
 
 

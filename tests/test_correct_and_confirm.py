@@ -421,3 +421,74 @@ def test_handle_confirm_malformed_correction_syntax(conn, data_dir, monkeypatch)
     # 含 = 但无系列/版本斜杠结构 → 语法提示
     code, body = service.handle_confirm(conn, _admin("vr确认 vx abcdef=DeepSeekFlash"))
     assert code == 200 and "校正语法" in body
+
+
+# ---------- 整视频校正：全部未识别= ----------
+
+def _batch(level, slot, *, raw="DeepThink Flash1214"):
+    r = _rec("UNKNOWN", "", "", "", bug_level=level, bug_id="", conf=0.6, evidence=EV_GLM, raw=raw)
+    r["batch_slot"] = slot
+    return r
+
+
+def test_correct_all_unknown_includes_batch_and_skips_other_states(conn):
+    aid = "vall"
+    recs = [_rec("UNKNOWN", "", "", "", raw="DeepThink Flash1214"),
+            _batch("青铜", "1-1"), _batch("青铜", "1-2"), _batch("黄金", "2-1"),
+            _rec("Hunyuan 4", "Hunyuan", "4", "", raw="混元4Proveil", evidence=EV_HY,
+                 bug_level="钻石", bug_id="D001", solved_round=3)]
+    ex = _v2ex(aid, recs)
+    _write(aid, ex)
+    ex_mod.apply_decisions(conn, aid, ex, known=db.list_known_versions(conn))
+    hy_rid = ex_mod.record_id(aid, recs[-1])
+    assert db.get_decision(conn, hy_rid)["decision"] == db.PENDING_NEW_VERSION
+
+    ok, msg = ex_mod.correct_all_unknown(conn, aid, "deepseek", "4.1", "flash", "admin")
+    assert ok, msg
+    assert "4 条" in msg and "批量1-1" in msg and "DeepThink Flash1214" in msg
+    disk = json.loads((config.video_dir("token_bug", aid) / "extract.json").read_text("utf-8"))
+    ds = [r for r in disk["records"] if r["model_canonical"] == "DeepSeek V4.1 Flash"]
+    assert len(ds) == 4 and sorted(r.get("batch_slot", "") for r in ds) == ["", "1-1", "1-2", "2-1"]
+    for r in ds:
+        assert db.get_decision(conn, ex_mod.record_id(aid, r))["decision"] == db.APPROVED
+    # 其他状态不动
+    assert db.get_decision(conn, hy_rid)["decision"] == db.PENDING_NEW_VERSION
+    assert ("DeepSeek", "4.1", "Flash") in db.list_known_versions(conn)
+    ops = db.list_all_corrections(conn)
+    assert len(ops) == 1 and ops[0]["status"] == db.CORR_DONE
+    # 再发：已无未识别
+    ok2, msg2 = ex_mod.correct_all_unknown(conn, aid, "DeepSeek", "4.1", "Flash", "admin")
+    assert not ok2 and "没有未识别" in msg2
+
+
+def test_correct_all_unknown_rejects_identity_merge(conn):
+    # 同一题被提成两个不同原文名的未识别模型 → 改成同名会撞身份 → 整体拒绝、零副作用
+    aid = "vmerge"
+    ex = _v2ex(aid, [_rec("UNKNOWN", "", "", "", raw="DeepSick Flash"),
+                     _rec("UNKNOWN", "", "", "", raw="Germany Helium")])
+    _write(aid, ex)
+    ex_mod.apply_decisions(conn, aid, ex, known=db.list_known_versions(conn))
+    before = (config.video_dir("token_bug", aid) / "extract.json").read_bytes()
+    ok, msg = ex_mod.correct_all_unknown(conn, aid, "DeepSeek", "4.1", "Flash", "admin")
+    assert not ok and "身份重合" in msg
+    assert (config.video_dir("token_bug", aid) / "extract.json").read_bytes() == before
+    assert ("DeepSeek", "4.1", "Flash") not in db.list_known_versions(conn)
+    assert db.list_all_corrections(conn) == []
+
+
+def test_single_correction_still_rejects_batch_and_points_to_correct_all(conn):
+    aid = "vb1"
+    b = _batch("青铜", "1-1")
+    ex = _v2ex(aid, [b])
+    _write(aid, ex)
+    ex_mod.apply_decisions(conn, aid, ex, known=db.list_known_versions(conn))
+    ok, msg = ex_mod.correct_and_confirm(conn, aid, _corr(ex_mod.record_id(aid, b), "DeepSeek", "4.1",
+                                                          "Flash"), "admin")
+    assert not ok and "全部未识别=" in msg
+
+
+def test_parse_correct_all():
+    assert routing.parse_correct_all("全部未识别=DeepSeek/4.1/Flash") == ("DeepSeek", "4.1", "Flash")
+    assert routing.parse_correct_all("全部未识别=gemini/4") == ("gemini", "4", "")
+    assert routing.parse_correct_all("全部未识别DeepSeek/4.1") is None
+    assert routing.classify("vr确认 7719844487102516489 全部未识别=DeepSeek/4.1/Flash") == "confirm"

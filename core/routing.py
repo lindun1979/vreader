@@ -26,6 +26,9 @@ class Correction(NamedTuple):
 _CORRECTION = re.compile(
     r"^([0-9A-Za-z]{6,})(?:@([0-9a-f]{6,}))?=([^/]+)/([^/]+)(?:/([^/]+))?$")
 
+# 整视频校正 token：全部未识别=系列/版本[/变体]（本视频所有 pending_unknown，含批量题）
+_CORRECT_ALL = re.compile(r"^全部未识别=([^/]+)/([^/]+)(?:/([^/]+))?$")
+
 _DOUYIN_URL = re.compile(r"(v\.douyin\.com/|douyin\.com/(?:video|note)/|iesdouyin\.com/)")
 # vr 与命令词之间允许可选空格（用户常写「vr 帮助」；vr帮助 / vr 帮助 都认）
 _HELP = re.compile(r"^\s*(?:/vreader\s+帮助|vr\s*帮助)\s*$")
@@ -74,3 +77,11 @@ def parse_correction(arg: str) -> Correction | None:
         return None
     return Correction(rid=m.group(1), result_rev=m.group(2) or "", series=m.group(3),
                       version=m.group(4), variant=m.group(5) or "")
+
+
+def parse_correct_all(arg: str) -> tuple[str, str, str] | None:
+    """`全部未识别=系列/版本[/变体]` → (series, version, variant)；不匹配 → None。"""
+    m = _CORRECT_ALL.match(arg or "")
+    if not m:
+        return None
+    return m.group(1), m.group(2), m.group(3) or ""
