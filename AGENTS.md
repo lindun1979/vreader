@@ -250,6 +250,12 @@ tests/       pytest；gold/ 真值集与合成回放 fixture 进仓，`fixtures/
 ```
 
 ## 迭代记录
+- **2026-12-24 7722397249971440905 批量题缺变体（生产数据修复，无代码改动）**：KIMI3.2Flash 单人考核，3 条点名题
+  正确归一为 `Kimi K3.2 Flash`（用户逐条 `=Kimi/3.2/Flash` 确认），但「九个基础 bug 一次性做对」展开的 9 条批量记录
+  被归成无变体 `Kimi K3.2`（pending_new_version）。飞书命令都改不了：单条校正拒绝批量记录，`全部未识别=` 只收
+  pending_unknown。用 `repair_extract.py` 的 `edit` 只改 9 条的 `model_variant`/`model_canonical`（不重跑 LLM、身份
+  `b:<slot>` 不变）→ 转 pending → `vr确认` 批量入榜；该行 14 分（备份 `data/backup/repair-7722…-20261224-092256`）。
+  **缺口未修**：批量题「版本对、变体漏」目前没有飞书命令可改（可考虑把整视频校正扩到 pending_new_version，待用户定）。
 - **2026-12-23 整视频校正命令 + 7719/7722**：主播开始一句话公布多题、多模型同场，7719844487102516489（DeepSeek Flash 1214，
   9 道基础题一句话全过）12 条全部 UNKNOWN（未口播版本 + `DeepThink` 糊写），其中 8 条批量记录单条校正不收。用户定 1214 记
   `DeepSeek V4.1 Flash`（与 1017 同行合并）。新增 `vr确认 <vid> 全部未识别=…`；DeepSeek 别名补 `deepthink`/`deep think`。
